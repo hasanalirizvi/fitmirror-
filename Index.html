@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FitMirror AI Studio — Virtual Try-On</title>
+  <style>
+    :root {
+      --bg: #0d0f12;
+      --card: #161a20;
+      --accent: #3b82f6;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #262b34;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+    header { padding: 1rem 2rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    header h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
+    .badge { background: rgba(59, 130, 246, 0.15); color: var(--accent); padding: 0.25rem 0.75rem; border-radius: 999px; font-size: 0.8rem; }
+    main { flex: 1; max-width: 1100px; width: 100%; margin: 2rem auto; padding: 0 1.5rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media (max-width: 768px) { main { grid-template-columns: 1fr; } }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1.5rem; display: flex; flex-direction: column; gap: 1rem; }
+    .panel h2 { font-size: 1rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .preview-box { width: 100%; aspect-ratio: 3/4; background: #0a0c0e; border: 1px dashed var(--border); border-radius: 10px; display: flex; align-items: center; justify-content: center; overflow: hidden; position: relative; }
+    .preview-box video, .preview-box img { width: 100%; height: 100%; object-fit: cover; }
+    .controls { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+    button, label.btn { background: var(--accent); color: #fff; border: none; padding: 0.65rem 1.1rem; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: opacity 0.2s; }
+    button.secondary, label.btn.secondary { background: #262b34; color: var(--text); }
+    button:hover, label.btn:hover { opacity: 0.9; }
+    input[type="file"] { display: none; }
+    input[type="password"] { width: 100%; padding: 0.65rem; border-radius: 8px; border: 1px solid var(--border); background: #0a0c0e; color: var(--text); }
+    .status { font-size: 0.85rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FitMirror AI Studio</h1>
+    <span class="badge">AI Virtual Try-On</span>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>1. Capture or Upload Photo</h2>
+      <div class="preview-box" id="userBox">
+        <video id="webcam" autoplay playsinline style="display:none;"></video>
+        <img id="userPreview" alt="User preview" style="display:none;" />
+        <span id="userPlaceholder" class="status">No photo selected</span>
+      </div>
+      <div class="controls">
+        <button id="startCamBtn" class="secondary">Open Camera</button>
+        <button id="snapBtn" style="display:none;">Capture Frame</button>
+        <label class="btn secondary">
+          Upload Photo
+          <input type="file" id="userUpload" accept="image/*" />
+        </label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>2. Select Outfit & Generate</h2>
+      <div class="preview-box" id="garmentBox">
+        <img id="garmentPreview" alt="Garment preview" style="display:none;" />
+        <span id="garmentPlaceholder" class="status">Upload clothing item</span>
+      </div>
+      <div class="controls">
+        <label class="btn secondary">
+          Upload Garment
+          <input type="file" id="garmentUpload" accept="image/*" />
+        </label>
+        <button id="generateBtn">Try On with AI</button>
+      </div>
+      <input type="password" id="apiKeyInput" placeholder="Enter API Key (kept locally in browser)" />
+      <p class="status" id="statusText">Ready. Select a person photo and a garment image.</p>
+    </section>
+  </main>
+
+  <script>
+    const webcam = document.getElementById('webcam');
+    const userPreview = document.getElementById('userPreview');
+    const userPlaceholder = document.getElementById('userPlaceholder');
+    const garmentPreview = document.getElementById('garmentPreview');
+    const garmentPlaceholder = document.getElementById('garmentPlaceholder');
+    const startCamBtn = document.getElementById('startCamBtn');
+    const snapBtn = document.getElementById('snapBtn');
+    const statusText = document.getElementById('statusText');
+    let stream = null;
+
+    startCamBtn.addEventListener('click', async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        webcam.srcObject = stream;
+        webcam.style.display = 'block';
+        userPreview.style.display = 'none';
+        userPlaceholder.style.display = 'none';
+        snapBtn.style.display = 'inline-block';
+        statusText.textContent = 'Camera active. Click Capture Frame when ready.';
+      } catch (err) {
+        statusText.textContent = 'Camera access denied or unavailable.';
+      }
+    });
+
+    snapBtn.addEventListener('click', () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = webcam.videoWidth;
+      canvas.height = webcam.videoHeight;
+      canvas.getContext('2d').drawImage(webcam, 0, 0);
+      userPreview.src = canvas.toDataURL('image/png');
+      userPreview.style.display = 'block';
+      webcam.style.display = 'none';
+      snapBtn.style.display = 'none';
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      statusText.textContent = 'Photo captured.';
+    });
+
+    function handleUpload(input, imgEl, placeholderEl) {
+      input.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          imgEl.src = reader.result;
+          imgEl.style.display = 'block';
+          placeholderEl.style.display = 'none';
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    handleUpload(document.getElementById('userUpload'), userPreview, userPlaceholder);
+    handleUpload(document.getElementById('garmentUpload'), garmentPreview, garmentPlaceholder);
+
+    document.getElementById('generateBtn').addEventListener('click', () => {
+      const apiKey = document.getElementById('apiKeyInput').value.trim();
+      if (!userPreview.src || !garmentPreview.src) {
+        statusText.textContent = 'Please provide both a person photo and a garment image.';
+        return;
+      }
+      if (!apiKey) {
+        statusText.textContent = 'Please enter your API key to run the virtual try-on pipeline.';
+        return;
+      }
+      statusText.textContent = 'Processing virtual try-on request...';
+    });
+  </script>
+</body>
+</html>
